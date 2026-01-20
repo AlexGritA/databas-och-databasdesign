@@ -4,11 +4,15 @@ import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import se.fulkoping.library.model.*;
+import se.fulkoping.library.service.SecurityService;
+import se.fulkoping.library.service.LoanService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public class HibernateTest {
+
     public static void main(String[] args) {
 
         SessionFactory factory = new Configuration()
@@ -20,59 +24,101 @@ public class HibernateTest {
                 .addAnnotatedClass(Reservation.class)
                 .buildSessionFactory();
 
+        User user;
+        Book book;
+        Loan loan;
+        MediaType bokType;
+
+        // ===== CREATE =====
         Session session = factory.openSession();
         try {
-            // ===== CREATE =====
             session.beginTransaction();
 
-            // Skapa MediaType
-            MediaType bokType = new MediaType("Bok", 30);
+            // MediaType
+            bokType = new MediaType("Bok", 30);
             session.save(bokType);
 
-            // Skapa User
-            User user = new User("alex4", "hashedpassword123", "Alex Grit", "alex4@example.com");
+            // Dynamiskt användarnamn för att undvika duplicate key
+            String uname = "testuser" + System.currentTimeMillis();
+            user = new User(uname,
+                    SecurityService.hashPassword("password123"),
+                    "Test User",
+                    uname + "@example.com");
+            user.setCreatedAt(LocalDateTime.now());
             session.save(user);
 
-            // Skapa Book
-            Book book = new Book("Harry Potter2", "J.K. Rowling", "9780747532723", true, bokType);
+            // Bok
+            book = new Book("Harry Potter2", "J.K. Rowling", "9780747532723", true, bokType);
             session.save(book);
 
             session.getTransaction().commit();
-            System.out.println("CREATE: MediaType, User och Book sparade!");
-
-            // ===== READ =====
-            session = factory.openSession();
-            session.beginTransaction();
-
-            User readUser = session.get(User.class, user.getId());
-            Book readBook = session.get(Book.class, book.getId());
-
-            System.out.println("READ: Användare: " + readUser.getUsername() + ", Bok: " + readBook.getTitle());
-
-            session.getTransaction().commit();
-
-            // ===== UPDATE =====
-            session = factory.openSession();
-            session.beginTransaction();
-
-            readBook = session.get(Book.class, book.getId());
-            readBook.setTitle("Harry Potter och Hemligheternas Kammare");
-
-            session.getTransaction().commit();
-            System.out.println("UPDATE: Boktitel ändrad!");
-
-            // ===== DELETE =====
-            session = factory.openSession();
-            session.beginTransaction();
-
-            readUser = session.get(User.class, user.getId());
-            session.delete(readUser);
-
-            session.getTransaction().commit();
-            System.out.println("DELETE: Testuser raderad!");
-
+            System.out.println("CREATE klart");
         } finally {
-            factory.close();
+            session.close();
         }
+
+        // ===== LÅNA =====
+        session = factory.openSession();
+        try {
+            session.beginTransaction();
+
+            loan = LoanService.borrowBook(session, user.getId(), book.getId());
+            if (loan != null) {
+                System.out.println("LÅNA klart: " + book.getTitle() + " lånat av " + user.getUsername());
+            }
+
+            session.getTransaction().commit();
+        } finally {
+            session.close();
+        }
+
+        // ===== AKTIVA LÅN =====
+        session = factory.openSession();
+        try {
+            session.beginTransaction();
+
+            List<Loan> activeLoans = LoanService.getActiveLoans(session, user.getId());
+            System.out.println("\nAKTIVA LÅN:");
+            for (Loan l : activeLoans) {
+                System.out.println("- " + l.getBook().getTitle() + ", förfaller: " + l.getDueDate());
+            }
+
+            session.getTransaction().commit();
+        } finally {
+            session.close();
+        }
+
+        // ===== LÄMNA =====
+        session = factory.openSession();
+        try {
+            session.beginTransaction();
+
+            LoanService.returnBook(session, loan.getId());
+            System.out.println("\nLÄMNA klart: " + book.getTitle() + " återlämnad");
+
+            session.getTransaction().commit();
+        } finally {
+            session.close();
+        }
+
+        // ===== HISTORIK =====
+        session = factory.openSession();
+        try {
+            session.beginTransaction();
+
+            List<Loan> history = LoanService.getLoanHistory(session, user.getId());
+            System.out.println("\nHISTORIK:");
+            for (Loan l : history) {
+                System.out.println("- " + l.getBook().getTitle() + ", lånad: " + l.getLoanDate() +
+                        ", återlämnad: " + l.getReturnDate());
+            }
+
+            session.getTransaction().commit();
+        } finally {
+            session.close();
+        }
+
+        factory.close();
+        System.out.println("\nAllt färdigt utan connection leaks ✅");
     }
 }
