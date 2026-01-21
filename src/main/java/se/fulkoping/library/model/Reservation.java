@@ -29,6 +29,12 @@ public class Reservation {
     @Column(nullable = false) // Om reservationen är aktiv
     private boolean active = true;
 
+    @Column(name = "start_date", nullable = false)
+    private LocalDateTime startDate;
+
+    @Column(name = "end_date", nullable = false)
+    private LocalDate endDate;
+
     public Reservation() {}
 
     public Reservation(User user, Book book, LocalDateTime reservationDate, LocalDate expiryDate, boolean active) {
@@ -57,4 +63,10 @@ public class Reservation {
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+
+    public LocalDateTime getStartDate() {return startDate; }
+    public void setStartDate(LocalDateTime startDate) { this.startDate = startDate; }
+
+    public LocalDate getEndDate() {return endDate; }
+    public void setEndDate(LocalDate endDate) {this.endDate = endDate; }
 }
