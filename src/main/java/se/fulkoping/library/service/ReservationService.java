@@ -12,8 +12,11 @@ import java.util.List;
 
 public class ReservationService {
 
+    /**
+     * Reservera en bok för en användare i x dagar.
+     */
     public static Reservation reserveBook(Session session, User user, Book book, int daysValid) {
-        // Kontrollera befintlig reservation
+        // Kontrollera om användaren redan reserverat boken
         String hql = "FROM Reservation r WHERE r.user = :user AND r.book = :book AND r.active = true";
         Query<Reservation> query = session.createQuery(hql, Reservation.class);
         query.setParameter("user", user);
@@ -21,17 +24,18 @@ public class ReservationService {
         List<Reservation> existing = query.list();
 
         if (!existing.isEmpty()) {
-            throw new IllegalStateException("Boken är redan reserverad av användaren");
+            return null; // redan reserverad
         }
 
+        // Skapa reservation
         Reservation res = new Reservation();
         res.setUser(user);
         res.setBook(book);
         res.setActive(true);
-        res.setStartDate(LocalDateTime.now());
-        res.setEndDate(LocalDate.now().plusDays(daysValid));
+        res.setStartDate(LocalDateTime.now()); // nu
+        res.setEndDate(LocalDate.now().plusDays(daysValid)); // x dagar framåt
 
-        session.save(res);
+        session.save(res); // spara i DB
         return res;
     }
 }

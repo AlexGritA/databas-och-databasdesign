@@ -4,6 +4,7 @@ import org.hibernate.Session;
 import org.hibernate.SessionFactory;
 import org.hibernate.cfg.Configuration;
 import se.fulkoping.library.model.*;
+import se.fulkoping.library.service.ReservationService;
 import se.fulkoping.library.service.SecurityService;
 import se.fulkoping.library.service.LoanService;
 
@@ -24,13 +25,10 @@ public class HibernateTest {
                 .addAnnotatedClass(Reservation.class)
                 .buildSessionFactory();
 
+        Session session = factory.openSession();
         User user;
         Book book;
-        Loan loan;
         MediaType bokType;
-
-        // ===== CREATE =====
-        Session session = factory.openSession();
         try {
             session.beginTransaction();
 
@@ -38,7 +36,7 @@ public class HibernateTest {
             bokType = new MediaType("Bok", 30);
             session.save(bokType);
 
-            // Dynamiskt användarnamn för att undvika duplicate key
+            // User
             String uname = "testuser" + System.currentTimeMillis();
             user = new User(uname,
                     SecurityService.hashPassword("password123"),
@@ -47,78 +45,35 @@ public class HibernateTest {
             user.setCreatedAt(LocalDateTime.now());
             session.save(user);
 
-            // Bok
+            // Book
             book = new Book("Harry Potter2", "J.K. Rowling", "9780747532723", true, bokType);
             session.save(book);
 
             session.getTransaction().commit();
-            System.out.println("CREATE klart");
         } finally {
             session.close();
         }
 
-        // ===== LÅNA =====
+        // ===== RESERVATION =====
         session = factory.openSession();
         try {
             session.beginTransaction();
 
-            loan = LoanService.borrowBook(session, user.getId(), book.getId());
-            if (loan != null) {
-                System.out.println("LÅNA klart: " + book.getTitle() + " lånat av " + user.getUsername());
+            // Reservera boken i 7 dagar
+            Reservation res = ReservationService.reserveBook(session, user, book, 7);
+
+            if (res != null) {
+                System.out.println("RESERVERA klart: " + book.getTitle() +
+                        " reserverad av " + user.getUsername() +
+                        ", slutar: " + res.getEndDate());
+            } else {
+                System.out.println("Boken är redan reserverad av användaren.");
             }
 
             session.getTransaction().commit();
         } finally {
             session.close();
         }
-
-        // ===== AKTIVA LÅN =====
-        session = factory.openSession();
-        try {
-            session.beginTransaction();
-
-            List<Loan> activeLoans = LoanService.getActiveLoans(session, user.getId());
-            System.out.println("\nAKTIVA LÅN:");
-            for (Loan l : activeLoans) {
-                System.out.println("- " + l.getBook().getTitle() + ", förfaller: " + l.getDueDate());
-            }
-
-            session.getTransaction().commit();
-        } finally {
-            session.close();
-        }
-
-        // ===== LÄMNA =====
-        session = factory.openSession();
-        try {
-            session.beginTransaction();
-
-            LoanService.returnBook(session, loan.getId());
-            System.out.println("\nLÄMNA klart: " + book.getTitle() + " återlämnad");
-
-            session.getTransaction().commit();
-        } finally {
-            session.close();
-        }
-
-        // ===== HISTORIK =====
-        session = factory.openSession();
-        try {
-            session.beginTransaction();
-
-            List<Loan> history = LoanService.getLoanHistory(session, user.getId());
-            System.out.println("\nHISTORIK:");
-            for (Loan l : history) {
-                System.out.println("- " + l.getBook().getTitle() + ", lånad: " + l.getLoanDate() +
-                        ", återlämnad: " + l.getReturnDate());
-            }
-
-            session.getTransaction().commit();
-        } finally {
-            session.close();
-        }
-
         factory.close();
-        System.out.println("\nAllt färdigt utan connection leaks ✅");
     }
 }
