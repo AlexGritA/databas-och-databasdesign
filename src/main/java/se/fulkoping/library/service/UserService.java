@@ -46,4 +46,13 @@ public class UserService {
             return null;
         }
     }
+
+    public static void updateUser(Session session, User user, String newName, String newEmail, String newPassword) {
+        user.setFullName(newName);
+        user.setEmail(newEmail);
+        if (newPassword != null && !newPassword.isEmpty()) {
+            user.setPasswordHash(SecurityService.hashPassword(newPassword));
+        }
+        session.update(user);
+    }
 }
