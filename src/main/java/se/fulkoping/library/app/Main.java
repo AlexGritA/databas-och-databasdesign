@@ -10,7 +10,7 @@ import se.fulkoping.library.service.SecurityService;
 
 import java.time.LocalDateTime;
 
-public class HibernateTest {
+public class Main {
 
     public static void main(String[] args) {
         SessionFactory factory = new Configuration()
@@ -86,7 +86,6 @@ public class HibernateTest {
             try (Session session = factory.openSession()) {
                 session.beginTransaction();
 
-                // OBS: borrowBook tar IDs, inte objekt
                 Loan loan1 = LoanService.borrowBook(session, userId1, bookId2);
                 System.out.println("LÅN klart: " + session.get(Book.class, bookId2).getTitle() +
                         " lånat av " + session.get(User.class, userId1).getUsername() +
