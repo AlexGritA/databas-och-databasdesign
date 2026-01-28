@@ -12,30 +12,36 @@ import java.util.List;
 
 public class ReservationService {
 
-    /**
-     * Reservera en bok för en användare i x dagar.
-     */
-    public static Reservation reserveBook(Session session, User user, Book book, int daysValid) {
-        // Kontrollera om användaren redan reserverat boken
-        String hql = "FROM Reservation r WHERE r.user = :user AND r.book = :book AND r.active = true";
-        Query<Reservation> query = session.createQuery(hql, Reservation.class);
-        query.setParameter("user", user);
-        query.setParameter("book", book);
-        List<Reservation> existing = query.list();
+    // ===== Reservera bok =====
+        public static Reservation reserveBook (Session session, User user, Book book,int days){
+            // 1. Kolla om användaren redan reserverat boken
+            String hql = "FROM Reservation r WHERE r.book = :book AND r.user = :user AND r.active = true";
+            List<Reservation> existing = session.createQuery(hql, Reservation.class)
+                    .setParameter("book", book)
+                    .setParameter("user", user)
+                    .list();
 
-        if (!existing.isEmpty()) {
-            return null; // redan reserverad
+            if (!existing.isEmpty()) {
+                System.out.println("Du har redan reserverat denna bok.");
+                return existing.get(0);
+            }
+
+            // 2. Kolla om boken är tillgänglig
+            if (book.isAvailable()) {
+                System.out.println("Boken är tillgänglig, behöver inte reserveras.");
+                return null;
+            }
+
+            // 3. Skapa reservation
+            Reservation reservation = new Reservation();
+            reservation.setBook(book);
+            reservation.setUser(user);
+            reservation.setStartDate(LocalDateTime.now());
+            reservation.setEndDate(LocalDate.now().plusDays(days));
+            reservation.setActive(true);
+
+            session.save(reservation);
+
+            return reservation;
         }
-
-        // Skapa reservation
-        Reservation res = new Reservation();
-        res.setUser(user);
-        res.setBook(book);
-        res.setActive(true);
-        res.setStartDate(LocalDateTime.now()); // nu
-        res.setEndDate(LocalDate.now().plusDays(daysValid)); // x dagar framåt
-
-        session.save(res); // spara i DB
-        return res;
-    }
 }

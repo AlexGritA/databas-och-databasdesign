@@ -13,38 +13,51 @@ import java.util.List;
 public class LoanService {
 
     // ===== Låna bok =====
-    public static Loan borrowBook(Session session, int userId, int bookId) {
+    public static Loan borrowBook(Session session, User user, Book book) {
 
-        // Kolla om användaren redan har ett aktivt lån
-        Query<Loan> query = session.createQuery(
-                "FROM Loan l WHERE l.user.id = :uid AND l.returnDate IS NULL", Loan.class);
-        query.setParameter("uid", userId);
-        List<Loan> activeLoans = query.list();
+        // Kontrollera om boken är reserverad av någon annan
+        String hqlCheckReservation = "FROM Reservation r WHERE r.book = :book AND r.active = true";
+        Query<Reservation> queryReservation = session.createQuery(hqlCheckReservation, Reservation.class);
+        queryReservation.setParameter("book", book);
+        List<Reservation> activeReservations = queryReservation.list();
 
-        if (!activeLoans.isEmpty()) {
-            System.out.println("Användaren har redan ett aktivt lån.");
+        if (!activeReservations.isEmpty() && !activeReservations.get(0).getUser().equals(user)) {
+            System.out.println("Boken är reserverad av annan användare.");
             return null;
         }
 
-        // Hämta bok
-        Book book = session.get(Book.class, bookId);
-        if (book == null || !book.isAvailable()) {
-            System.out.println("Boken är inte tillgänglig.");
+        // Kontrollera om användaren redan har ett aktivt lån
+        Query<Loan> loanQuery = session.createQuery(
+                "FROM Loan l WHERE l.user = :user AND l.returnDate IS NULL", Loan.class);
+        loanQuery.setParameter("user", user);
+        if (!loanQuery.list().isEmpty()) {
+            System.out.println("Du har redan ett aktivt lån.");
             return null;
         }
 
-        // Skapa lån
+        // Kontrollera om boken är tillgänglig
+        if (!book.isAvailable()) {
+            if (!canLoan(session, user, book)) {
+                System.out.println("Boken är reserverad av annan användare.");
+                return null;
+            }
+        }
+
+        // Skapa nytt lån
         Loan loan = new Loan();
-        loan.setUser(session.get(se.fulkoping.library.model.User.class, userId));
+        loan.setUser(user);
         loan.setBook(book);
         loan.setLoanDate(LocalDate.now());
         loan.setDueDate(LocalDate.now().plusDays(book.getMediaType().getLoanDays()));
         loan.setReturnDate(null);
 
-        // Sätt boken som ej tillgänglig
+        // Sätt boken som utlånad
         book.setAvailable(false);
 
-        // Spara lån
+        // Avsluta användarens egen reservation (om den finns)
+        expireUserReservation(session, user, book);
+
+        // Spara lån och uppdatera bok
         session.save(loan);
         session.update(book);
 
@@ -69,26 +82,39 @@ public class LoanService {
 
         session.update(loan);
         session.update(loan.getBook());
+
+        System.out.println("Boken har återlämnats.");
     }
 
-    //Aktiva lån
-    public static List<Loan> getActiveLoans(Session session, int userId) {
+    // ===== Aktiva lån =====
+    public static List<Loan> getActiveLoans(Session session, User user) {
         Query<Loan> query = session.createQuery(
-                "FROM Loan l WHERE l.user.id = :uid AND l.returnDate IS NULL", Loan.class);
-        query.setParameter("uid", userId);
+                "FROM Loan l WHERE l.user = :user AND l.returnDate IS NULL", Loan.class);
+        query.setParameter("user", user);
         return query.list();
     }
-    //Kontroll av lån
+
+    // ===== Lånehistorik =====
+    public static List<Loan> getLoanHistory(Session session, User user) {
+        Query<Loan> query = session.createQuery(
+                "FROM Loan l WHERE l.user = :user ORDER BY l.loanDate DESC", Loan.class);
+        query.setParameter("user", user);
+        return query.list();
+    }
+
+    // ===== Kontrollera reservationer =====
     public static boolean canLoan(Session session, User user, Book book) {
-        String hql = "FROM Reservation r WHERE r.book = :book AND r.active = true";
+        // Kolla om boken är reserverad av någon annan än användaren
+        String hql = "FROM Reservation r WHERE r.book = :book AND r.active = true AND r.user != :user";
         Query<Reservation> query = session.createQuery(hql, Reservation.class);
         query.setParameter("book", book);
-        List<Reservation> active = query.list();
+        query.setParameter("user", user);
 
-        if (active.isEmpty()) return true; // ingen reservation, fritt att låna
-        return active.get(0).getUser().equals(user); // endast reserverande användare kan låna
+        List<Reservation> reservedByOthers = query.list();
+        return reservedByOthers.isEmpty(); // true = kan lånas
     }
-    //Automatisk utgång av reservation
+
+    // ===== Automatisk utgång av reservationer =====
     public static void expireReservations(Session session) {
         String hql = "FROM Reservation r WHERE r.active = true AND r.endDate < :today";
         Query<Reservation> query = session.createQuery(hql, Reservation.class);
@@ -101,11 +127,17 @@ public class LoanService {
         }
     }
 
-    //Historik
-    public static List<Loan> getLoanHistory(Session session, int userId) {
-        Query<Loan> query = session.createQuery(
-                "FROM Loan l WHERE l.user.id = :uid ORDER BY l.loanDate DESC", Loan.class);
-        query.setParameter("uid", userId);
-        return query.list();
+    // ===== Avsluta användarens egen reservation på boken =====
+    private static void expireUserReservation(Session session, User user, Book book) {
+        String hql = "FROM Reservation r WHERE r.book = :book AND r.user = :user AND r.active = true";
+        Query<Reservation> query = session.createQuery(hql, Reservation.class);
+        query.setParameter("book", book);
+        query.setParameter("user", user);
+
+        List<Reservation> reservations = query.list();
+        for (Reservation r : reservations) {
+            r.setActive(false);
+            session.update(r);
+        }
     }
 }
